@@ -552,7 +552,7 @@ with tab4:
             **Workbook Audit Komprehensif:**
             - **Sheet Ringkasan**: Banner vonis sinkronisasi, tabel sinkronisasi summary (Eqp, Qty, Trx), KPI cards, serta 5 poin analisis komprehensif.
             - **Sheet Komparasi per Equipment**: Verifikasi seluruh equipment lengkap dengan kolom **Tech ID**, status (*MATCH, MISMATCH, HANYA DI MANUAL, HANYA DI SAP*), selisih angka & persen, status Trx & Qty, dan formula `SUM` dinamis.
-            - **Sheet Grafik**: 4 chart visual beresolusi tinggi tertanam langsung (Small multiples sinkronisasi, Paritas Qty, Lollipop deviasi per unit, Status bar).
+            - **Sheet Grafik**: Chart visual beresolusi tinggi tertanam langsung (Small multiples sinkronisasi, Proporsi status equipment, dan Top selisih jika ada).
             - **Sheet Rincian Data**: *Mismatch* (lengkap dengan kategori & status adjustment), *Hanya di Manual*, *Hanya di SAP*, dan *Matched*.
             """)
             with st.spinner("Menyiapkan file Excel..."):
@@ -570,8 +570,7 @@ with tab4:
             st.markdown("""
             **Laporan Eksekutif Siap Kirim Stakeholder:**
             - **Halaman 1**: Banner vonis sinkronisasi, 5 KPI cards, Tabel Sinkronisasi Summary, Small multiples chart, dan narasi analisis eksekutif tanpa bertele-tele.
-            - **Halaman 2**: Bukti visual match per equipment: Proporsi status (100%-stacked bar), Lollipop chart selisih per unit terhadap baseline 0, dan Scatter plot paritas ($y=x$).
-            - **Halaman 3+**: Tabel verifikasi lengkap seluruh equipment (lengkap dengan kolom **Tech ID**, unit berselisih/hanya satu sumber di posisi teratas) & rincian selisih jika ada.
+            - **Halaman 2+**: Komposisi status equipment (100%-stacked bar), Tabel verifikasi lengkap seluruh equipment (lengkap dengan kolom **Tech ID**, unit berselisih/hanya satu sumber di posisi teratas) & rincian selisih jika ada.
             - Format cetak A4 formal: Running header, running footer, nomor halaman otomatis, dan styling korporat modern.
             """)
             with st.spinner("Menyiapkan dokumen PDF..."):

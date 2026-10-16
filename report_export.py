@@ -915,8 +915,6 @@ def to_excel_report(summary, matched, mismatch, only_excel, only_sap, all_units)
     charts = [
         ("Sinkronisasi Summary SAP vs Manual", chart_sync_summary(summary), 900),
         ("Komposisi Status Equipment", chart_status_bar(summary), 900),
-        ("Selisih Qty per Equipment (seluruh unit)", chart_diff_per_equipment(all_units), 900),
-        ("Paritas Qty per Equipment (titik di garis = match)", chart_parity(all_units), 620),
     ]
     if len(mismatch):
         charts.append(("Top Selisih Qty", chart_top_mismatch(mismatch), 900))
@@ -1065,31 +1063,16 @@ def to_pdf_report(summary, matched, mismatch, only_excel, only_sap, all_units):
         bulletType="1", bulletFontSize=8.5, bulletColor=rl_colors.HexColor(NAVY), leftIndent=14, spaceBefore=2,
     ))
 
-    # --- 3. Pembuktian visual per equipment
+    # --- 3. Komposisi status equipment
     story.append(PageBreak())
-    story.append(Paragraph("3. Pembuktian Match per Equipment", h2))
+    story.append(Paragraph("3. Komposisi Status Equipment", h2))
     story.append(Paragraph(
-        "Tiga grafik berikut membuktikan kecocokan <b>setiap</b> equipment, bukan hanya totalnya. "
+        "Grafik berikut menunjukkan proporsi status kecocokan seluruh equipment yang dibandingkan. "
         "Warna konsisten di seluruh laporan: hijau = match, merah = mismatch, kuning/oranye = hanya di satu sumber.", cap))
     story.append(_rl_img(chart_status_bar(summary), page_w))
-    story.append(Spacer(1, 6))
-    story.append(KeepTogether([
-        _rl_img(chart_diff_per_equipment(all_units), page_w),
-        Paragraph("Setiap batang mewakili satu equipment. Unit yang match berada tepat di garis nol; "
-                  "unit yang berselisih menonjol ke atas (SAP lebih besar) atau ke bawah (Manual lebih besar) dan diberi label.",
-                  cap),
-    ]))
-    parity = _rl_img(chart_parity(all_units), 11.5 * cm)
-    parity.hAlign = "CENTER"
-    story.append(KeepTogether([
-        parity,
-        Paragraph("Setiap titik = satu equipment (sumbu X = qty Manual, sumbu Y = qty SAP). Titik yang jatuh tepat di garis "
-                  "putus-putus berarti qty SAP sama dengan Manual. Unit yang hanya ada di satu sumber jatuh di sumbu (nilai 0).",
-                  cap),
-    ]))
+    story.append(Spacer(1, 12))
 
     # --- 4. Tabel verifikasi seluruh equipment
-    story.append(PageBreak())
     story.append(Paragraph("4. Tabel Verifikasi Seluruh Equipment", h2))
     story.append(Paragraph(
         "Daftar lengkap seluruh equipment yang dibandingkan. Unit bermasalah ditampilkan paling atas, sisanya urut abjad. "
