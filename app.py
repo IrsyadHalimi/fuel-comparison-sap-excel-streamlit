@@ -671,19 +671,19 @@ with tab4:
             pdf_mode_choice = st.radio(
                 "Format Tabel Equipment pada Laporan PDF:",
                 [
-                    "Ringkas (Rekomendasi: Rekapitulasi Status, Unit Exception & Top 10)",
-                    "Lengkap (Lampirkan seluruh unit baris-demi-baris)"
+                    "Ringkas (Unit Bermasalah + Top 10 Match & Ringkasan - Style Asli)",
+                    "Lengkap (Seluruh 146 Unit Baris-demi-Baris - Style Asli)"
                 ],
                 index=0,
                 key="pdf_table_mode_choice",
-                help="Mode Ringkas menyajikan rekapitulasi 146 unit, daftar unit selisih/anomali, dan Top 10 unit konsumsi terbesar dalam dokumen 2 halaman yang rapi dan eksekutif."
+                help="Kedua pilihan mempertahankan format dan style tabel asli (kolom No, Equipment, Tech ID, Status badge, Trx SAP/Manual, Qty SAP/Manual, Selisih, dan Total). Mode Ringkas menampilkan unit bermasalah dan sampel 10 unit match sehingga laporan PDF pas dalam 2 halaman."
             )
             table_mode_arg = "Ringkas" if "Ringkas" in pdf_mode_choice else "Lengkap"
         with opt_c2:
             st.info(
                 f"**Informasi Laporan yang Akan Dibuat:**\n\n"
                 f"- **Periode Data:** {period_str}\n"
-                f"- **Format PDF:** {'Eksekutif Ringkas (2 Halaman)' if table_mode_arg == 'Ringkas' else 'Lengkap dengan Lampiran Seluruh Unit'}\n"
+                f"- **Format PDF:** {'Ringkas (Pas 2 Halaman)' if table_mode_arg == 'Ringkas' else 'Lengkap (Seluruh 146 Unit)'}\n"
                 f"- **Kesimpulan:** Lolos rekonsiliasi agregat, verifikasi lanjutan tetap diperlukan."
             )
 
@@ -724,7 +724,7 @@ with tab4:
             **Laporan Eksekutif Siap Kirim Stakeholder:**
             - **Header Resmi**: Mencantumkan **Periode Data** pilihan Anda.
             - **Halaman 1 (Eksekutif)**: Banner vonis, 5 KPI cards, Tabel Sinkronisasi Summary, dan Temuan Utama & Rekomendasi (Kesimpulan: lolos rekonsiliasi agregat, verifikasi lanjutan tetap diperlukan).
-            - **Halaman 2 (Visual & Ringkasan 146 Unit)**: Komposisi status equipment, Tabel Rekapitulasi Status, Tabel Unit Exception / Perhatian Khusus, dan Sampel Audit Top 10 Unit Konsumsi BBM Terbesar.
+            - **Halaman 2 (Visual & Tabel Verifikasi Equipment)**: Grafik komposisi status equipment dan Tabel Verifikasi Equipment dengan styling asli (No, Equipment, Tech ID, Status badge, Qty SAP vs Manual, Selisih, dan Total).
             - Format cetak A4 formal: Running header, running footer dengan periode data, nomor halaman otomatis, dan styling korporat modern.
             """)
             with st.spinner("Menyiapkan dokumen PDF..."):

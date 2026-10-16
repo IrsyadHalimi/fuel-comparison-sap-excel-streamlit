@@ -1159,172 +1159,123 @@ def to_pdf_report(summary, matched, mismatch, only_excel, only_sap, all_units, p
     story.append(_rl_img(chart_status_bar(summary), page_w))
     story.append(Spacer(1, 6))
 
-    tot_eq = len(all_units)
-    story.append(Paragraph(f"4. Ringkasan Verifikasi Equipment ({tot_eq} Unit)", h2))
-    story.append(Paragraph(
-        "Rekapitulasi seluruh unit equipment yang dibandingkan berdasarkan status pencocokan kuantitas dan transaksi:", cap
-    ))
+    comp = build_comparison_table(all_units)
+    tot_eq = len(comp)
 
-    # 4A. Rekapitulasi Table
-    rekap_rows = [["Status Equipment", "Jumlah Unit", "% Total", "Qty SAP (L)", "Qty Manual (L)", "Selisih Qty (L)", "Selisih Trx", "Status Agregat"]]
-    for key in STATUS_KEYS:
-        subset = all_units[all_units["Status"] == key]
-        n = len(subset)
-        if n == 0:
-            continue
-        pct = (n / tot_eq * 100) if tot_eq else 0.0
-        q_s = subset["Consume_SAP"].fillna(0).sum()
-        q_m = subset["Consume_Manual"].fillna(0).sum()
-        t_s = subset["Jumlah_Transaksi_SAP"].fillna(0).sum()
-        t_m = subset["Jumlah_Transaksi_Manual"].fillna(0).sum()
-        diff_q = q_s - q_m
-        diff_t = t_s - t_m
-        st_agr = "Lolos Agregat" if key == "Match" else ("Selisih" if key == "Mismatch" else "Hanya 1 Sumber")
-        rekap_rows.append([
-            f"{STATUS_SYMBOL[key]} {STATUS_NICE[key]}",
-            f"{n:,} unit",
-            f"{pct:.1f}%",
-            f"{q_s:,.0f}",
-            f"{q_m:,.0f}",
-            f"{diff_q:+,.0f}" if diff_q != 0 else "0",
-            f"{int(diff_t):+d}" if int(diff_t) != 0 else "0",
-            st_agr
+    def _n(v, signed=False):
+        if pd.isna(v):
+            return "-"
+        return f"{v:+,.0f}" if signed else f"{v:,.0f}"
+
+    story.append(Paragraph(f"4. Tabel Verifikasi Equipment ({tot_eq} Unit)", h2))
+    story.append(Paragraph(
+        "Daftar equipment yang dibandingkan. Unit bermasalah ditampilkan paling atas, sisanya urut abjad. "
+        "MATCH = jumlah transaksi dan total qty sama persis.", cap))
+
+    if table_mode == "Ringkas" and tot_eq > 15:
+        issues = comp[comp["_status"] != "Match"]
+        matches = comp[comp["_status"] == "Match"]
+        top_matches = matches.sort_values("Qty SAP (L)", ascending=False).head(10)
+        other_matches = matches.drop(top_matches.index)
+        comp_display = pd.concat([issues, top_matches], ignore_index=True)
+        has_summary_row = len(other_matches) > 0
+    else:
+        comp_display = comp
+        has_summary_row = False
+
+    t_rows = [["No", "Equipment", "Tech ID", "Status", "Trx SAP", "Trx Manual", "Qty SAP (L)", "Qty Manual (L)", "Selisih Qty"]]
+    for _, r in comp_display.iterrows():
+        t_rows.append([
+            str(r["No"]),
+            Paragraph(escape(str(r["Equipment"])), cell_st),
+            Paragraph(escape(str(r.get("Tech ID", "-"))), cell_st),
+            r["Status Akhir"],
+            _n(r["Trx SAP"]),
+            _n(r["Trx Manual"]),
+            _n(r["Qty SAP (L)"]),
+            _n(r["Qty Manual (L)"]),
+            _n(r["Selisih Qty (L)"], signed=True)
         ])
-    # Total row
-    tot_qs = all_units["Consume_SAP"].fillna(0).sum()
-    tot_qm = all_units["Consume_Manual"].fillna(0).sum()
-    tot_ts = all_units["Jumlah_Transaksi_SAP"].fillna(0).sum()
-    tot_tm = all_units["Jumlah_Transaksi_Manual"].fillna(0).sum()
-    rekap_rows.append([
-        "TOTAL",
-        f"{tot_eq:,} unit",
-        "100.0%",
-        f"{tot_qs:,.0f}",
-        f"{tot_qm:,.0f}",
-        f"{tot_qs - tot_qm:+,.0f}" if (tot_qs - tot_qm) != 0 else "0",
-        f"{int(tot_ts - tot_tm):+d}" if int(tot_ts - tot_tm) != 0 else "0",
-        "Verifikasi Diperlukan"
+
+    if has_summary_row:
+        o_ts = other_matches["Trx SAP"].sum()
+        o_tm = other_matches["Trx Manual"].sum()
+        o_qs = other_matches["Qty SAP (L)"].sum()
+        o_qm = other_matches["Qty Manual (L)"].sum()
+        t_rows.append([
+            "-",
+            Paragraph(f"<b>+{len(other_matches)} Unit Lainnya (Status MATCH)</b>", cell_st),
+            "-",
+            f"{STATUS_SYMBOL['Match']} {STATUS_LABEL['Match']}",
+            _n(o_ts),
+            _n(o_tm),
+            _n(o_qs),
+            _n(o_qm),
+            "0"
+        ])
+
+    t_rows.append([
+        "",
+        Paragraph(f"<b>TOTAL ({tot_eq} unit)</b>", cell_st),
+        "",
+        "",
+        _n(comp["Trx SAP"].sum()),
+        _n(comp["Trx Manual"].sum()),
+        _n(comp["Qty SAP (L)"].sum()),
+        _n(comp["Qty Manual (L)"].sum()),
+        _n(comp["Selisih Qty (L)"].sum(), signed=True)
     ])
 
-    rekap_tbl = Table(rekap_rows, colWidths=[3.2 * cm, 2.0 * cm, 1.6 * cm, 2.4 * cm, 2.4 * cm, 2.4 * cm, 1.8 * cm, 2.2 * cm])
-    rekap_cmds = [
+    eq_tbl = Table(t_rows, colWidths=[0.9 * cm, 3.1 * cm, 2.5 * cm, 2.3 * cm, 1.5 * cm, 1.7 * cm, 2.1 * cm, 2.2 * cm, 1.7 * cm],
+                   repeatRows=1)
+    cmds = [
         ("BACKGROUND", (0, 0), (-1, 0), rl_colors.HexColor(NAVY)),
         ("TEXTCOLOR", (0, 0), (-1, 0), rl_colors.white),
         ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-        ("FONTSIZE", (0, 0), (-1, -1), 7.6),
-        ("ALIGN", (1, 0), (6, -1), "RIGHT"),
-        ("ALIGN", (0, 0), (0, -1), "LEFT"),
-        ("ALIGN", (-1, 0), (-1, -1), "CENTER"),
+        ("FONTSIZE", (0, 0), (-1, -1), 7.4),
+        ("ALIGN", (4, 0), (-1, -1), "RIGHT"),
+        ("ALIGN", (3, 0), (3, -1), "CENTER"),
+        ("ALIGN", (2, 0), (2, -1), "CENTER"),
+        ("ALIGN", (0, 0), (0, -1), "CENTER"),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("LINEBELOW", (0, 1), (-1, -1), 0.3, rl_colors.HexColor(GRID)),
-        ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+        ("TOPPADDING", (0, 0), (-1, -1), 2.5),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
         ("BACKGROUND", (0, -1), (-1, -1), rl_colors.HexColor("#E5E7EB")),
         ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
     ]
-    for i in range(1, len(rekap_rows) - 1):
-        for k in STATUS_KEYS:
-            if STATUS_NICE[k] in rekap_rows[i][0]:
-                rekap_cmds.append(("BACKGROUND", (0, i), (0, i), rl_colors.HexColor(STATUS_TINT[k])))
-                rekap_cmds.append(("TEXTCOLOR", (0, i), (0, i), rl_colors.HexColor(STATUS_COLOR[k] if k != "Hanya di Excel" else "#9A6B00")))
-                rekap_cmds.append(("FONTNAME", (0, i), (0, i), "Helvetica-Bold"))
-    rekap_tbl.setStyle(TableStyle(rekap_cmds))
-    story += [rekap_tbl, Spacer(1, 6)]
+    for i, s in enumerate(comp_display["_status"].tolist(), start=1):
+        cmds += [("BACKGROUND", (3, i), (3, i), rl_colors.HexColor(STATUS_TINT[s])),
+                 ("TEXTCOLOR", (3, i), (3, i), rl_colors.HexColor(STATUS_COLOR[s] if s != "Hanya di Excel" else "#9A6B00")),
+                 ("FONTNAME", (3, i), (3, i), "Helvetica-Bold")]
+        if s != "Match":
+            cmds += [("BACKGROUND", (0, i), (2, i), rl_colors.HexColor(STATUS_TINT[s])),
+                     ("BACKGROUND", (4, i), (-1, i), rl_colors.HexColor(STATUS_TINT[s])),
+                     ("TEXTCOLOR", (-1, i), (-1, i), rl_colors.HexColor(STATUS_CRITICAL)),
+                     ("FONTNAME", (-1, i), (-1, i), "Helvetica-Bold")]
 
-    # 4B. Exception Table (Unit yang bermasalah / hanya satu sumber)
-    exceptions = all_units[all_units["Status"] != "Match"].copy()
-    if len(exceptions) > 0:
-        story.append(Paragraph(f"<b>Daftar Unit Perhatian Khusus / Exception ({len(exceptions)} unit):</b>",
-                               ParagraphStyle("SubH", parent=body, fontSize=8.5, spaceBefore=4, spaceAfter=2)))
-        exc_rows = [["No", "Equipment", "Tech ID", "Status", "Trx SAP", "Trx Manual", "Qty SAP (L)", "Qty Manual (L)", "Selisih Qty (L)", "Catatan / Tindak Lanjut"]]
-        for idx, (_, r) in enumerate(exceptions.iterrows(), start=1):
-            qs = f"{r['Consume_SAP']:,.0f}" if pd.notna(r['Consume_SAP']) else "-"
-            qm = f"{r['Consume_Manual']:,.0f}" if pd.notna(r['Consume_Manual']) else "-"
-            ts = f"{int(r['Jumlah_Transaksi_SAP'])}" if pd.notna(r['Jumlah_Transaksi_SAP']) else "-"
-            tm = f"{int(r['Jumlah_Transaksi_Manual'])}" if pd.notna(r['Jumlah_Transaksi_Manual']) else "-"
-            diff_q = f"{r['Selisih_Consume']:+,.0f}" if pd.notna(r['Selisih_Consume']) else "-"
-            status_k = r["Status"]
-            catatan = ("Belum terinput di SAP" if status_k == "Hanya di Excel"
-                       else ("Belum tercatat di Manual" if status_k == "Hanya di SAP"
-                             else str(r.get("Kategori_Penyebab", "Mismatch Qty/Trx"))))
-            exc_rows.append([
-                str(idx),
-                Paragraph(escape(str(r["Equipment"])), cell_st),
-                Paragraph(escape(str(r.get("Tech_ID", "-"))), cell_st),
-                STATUS_NICE.get(status_k, status_k),
-                ts, tm, qs, qm, diff_q,
-                Paragraph(escape(catatan), cell_st)
-            ])
-        exc_tbl = Table(exc_rows, colWidths=[0.8 * cm, 2.5 * cm, 2.2 * cm, 2.4 * cm, 1.4 * cm, 1.6 * cm, 1.9 * cm, 1.9 * cm, 1.8 * cm, 1.5 * cm])
-        exc_tbl.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), rl_colors.HexColor(NAVY)),
-            ("TEXTCOLOR", (0, 0), (-1, 0), rl_colors.white),
-            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-            ("FONTSIZE", (0, 0), (-1, -1), 7.2),
-            ("ALIGN", (0, 0), (0, -1), "CENTER"),
-            ("ALIGN", (3, 0), (3, -1), "CENTER"),
-            ("ALIGN", (4, 0), (8, -1), "RIGHT"),
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("LINEBELOW", (0, 1), (-1, -1), 0.3, rl_colors.HexColor(GRID)),
-            ("TOPPADDING", (0, 0), (-1, -1), 2.5), ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
-            ("BACKGROUND", (0, 1), (-1, -1), rl_colors.HexColor(STATUS_TINT["Hanya di Excel"])),
-        ]))
-        story += [exc_tbl, Spacer(1, 6)]
+    if has_summary_row:
+        s_idx = len(comp_display) + 1
+        cmds += [
+            ("BACKGROUND", (3, s_idx), (3, s_idx), rl_colors.HexColor(STATUS_TINT["Match"])),
+            ("TEXTCOLOR", (3, s_idx), (3, s_idx), rl_colors.HexColor(STATUS_COLOR["Match"])),
+            ("FONTNAME", (3, s_idx), (3, s_idx), "Helvetica-Bold"),
+        ]
+
+    eq_tbl.setStyle(TableStyle(cmds))
+    story.append(eq_tbl)
+
+    # Catatan Audit Trail
+    story.append(Spacer(1, 8))
+    note_text = (
+        "<b>Catatan Audit Trail:</b> Lolos rekonsiliasi agregat belum tentu menjamin data benar secara operasional di lapangan; "
+        "verifikasi lanjutan tetap diperlukan. "
+    )
+    if has_summary_row:
+        note_text += f"Tabel di atas menampilkan ringkasan unit bermasalah dan sampel unit terbesar. Rincian lengkap seluruh {tot_eq} equipment tersedia pada file Excel (.xlsx)."
     else:
-        ok_tbl = Table([[Paragraph(
-            "✔ <b>Seluruh equipment match 100% identik</b> pada level transaksi dan kuantitas. Tidak ditemukan unit berselisih atau unit yang hanya tercatat di satu sumber data.",
-            cell_st
-        )]], colWidths=[page_w])
-        ok_tbl.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, -1), rl_colors.HexColor(STATUS_TINT["Match"])),
-            ("TEXTCOLOR", (0, 0), (-1, -1), rl_colors.HexColor(STATUS_GOOD)),
-            ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-            ("LEFTPADDING", (0, 0), (-1, -1), 8),
-        ]))
-        story += [ok_tbl, Spacer(1, 6)]
-
-    # 4C. Top 10 Matched Equipment (Audit Sample)
-    matched_df = all_units[all_units["Status"] == "Match"].copy()
-    if len(matched_df) > 0:
-        story.append(Paragraph("<b>Sampel Audit: Top 10 Unit Konsumsi Terbesar (Status MATCH):</b>",
-                               ParagraphStyle("SubH", parent=body, fontSize=8.5, spaceBefore=4, spaceAfter=2)))
-        top10 = matched_df.sort_values("Consume_SAP", ascending=False).head(10)
-        top_rows = [["No", "Equipment", "Tech ID", "Status", "Trx SAP", "Trx Manual", "Qty SAP (L)", "Qty Manual (L)", "Selisih Qty"]]
-        for idx, (_, r) in enumerate(top10.iterrows(), start=1):
-            top_rows.append([
-                str(idx),
-                Paragraph(escape(str(r["Equipment"])), cell_st),
-                Paragraph(escape(str(r.get("Tech_ID", "-"))), cell_st),
-                "MATCH",
-                f"{int(r['Jumlah_Transaksi_SAP'])}",
-                f"{int(r['Jumlah_Transaksi_Manual'])}",
-                f"{r['Consume_SAP']:,.0f}",
-                f"{r['Consume_Manual']:,.0f}",
-                "0"
-            ])
-        top_tbl = Table(top_rows, colWidths=[0.8 * cm, 2.7 * cm, 2.5 * cm, 2.2 * cm, 2.0 * cm, 2.0 * cm, 2.5 * cm, 2.5 * cm, 1.8 * cm])
-        top_tbl.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), rl_colors.HexColor(NAVY)),
-            ("TEXTCOLOR", (0, 0), (-1, 0), rl_colors.white),
-            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-            ("FONTSIZE", (0, 0), (-1, -1), 7.2),
-            ("ALIGN", (0, 0), (0, -1), "CENTER"),
-            ("ALIGN", (3, 0), (3, -1), "CENTER"),
-            ("ALIGN", (4, 0), (-1, -1), "RIGHT"),
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("LINEBELOW", (0, 1), (-1, -1), 0.3, rl_colors.HexColor(GRID)),
-            ("TOPPADDING", (0, 0), (-1, -1), 2.2), ("BOTTOMPADDING", (0, 0), (-1, -1), 2.2),
-            ("TEXTCOLOR", (3, 1), (3, -1), rl_colors.HexColor(STATUS_GOOD)),
-            ("FONTNAME", (3, 1), (3, -1), "Helvetica-Bold"),
-        ]))
-        story += [top_tbl, Spacer(1, 6)]
-
-    # Audit Note Box
-    note_tbl = Table([[Paragraph(
-        "<b>Catatan Audit Trail:</b> Ringkasan di atas mewakili verifikasi rekonsiliasi level agregat. "
-        "Lolos rekonsiliasi agregat belum tentu menjamin data benar secara operasional di lapangan; verifikasi lanjutan tetap diperlukan. "
-        f"Rincian lengkap {tot_eq} equipment baris-demi-baris dengan formula dinamis tersedia pada file lampiran Excel (.xlsx) di sheet \"Komparasi per Equipment\".",
-        ParagraphStyle("Note", parent=body, fontSize=7.5, leading=10, textColor=rl_colors.HexColor(MUTED))
-    )]], colWidths=[page_w])
+        note_text += f"Rincian seluruh {tot_eq} equipment lengkap dengan formula dinamis tersedia pada file Excel (.xlsx) di sheet 'Komparasi per Equipment'."
+    note_tbl = Table([[Paragraph(note_text, ParagraphStyle("Note", parent=body, fontSize=7.5, leading=10, textColor=rl_colors.HexColor(MUTED)))]], colWidths=[page_w])
     note_tbl.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), rl_colors.HexColor("#F9FAFB")),
         ("BOX", (0, 0), (-1, -1), 0.5, rl_colors.HexColor(BORDER)),
@@ -1334,7 +1285,7 @@ def to_pdf_report(summary, matched, mismatch, only_excel, only_sap, all_units, p
     story.append(note_tbl)
 
     # --- 5. Detail selisih (jika ada mismatch banyak)
-    if len(mismatch) > 0 and len(mismatch) > 5:
+    if len(mismatch) > 0:
         story.append(PageBreak())
         story.append(Paragraph("5. Detail Selisih &amp; Breakdown Penyebab", h2))
         story.append(_rl_img(chart_top_mismatch(mismatch), page_w))
@@ -1361,61 +1312,6 @@ def to_pdf_report(summary, matched, mismatch, only_excel, only_sap, all_units, p
             ("TEXTCOLOR", (3, 1), (3, -1), rl_colors.HexColor(STATUS_CRITICAL)),
         ]))
         story += [Spacer(1, 8), Paragraph("Top 15 selisih terbesar beserta status tindak lanjut:", cap), d_tbl]
-
-    # --- Mode Lengkap (Lampiran Cetak Semua Unit jika diminta)
-    if table_mode == "Lengkap":
-        story.append(PageBreak())
-        story.append(Paragraph(f"Lampiran: Verifikasi Lengkap Seluruh Equipment ({tot_eq} Unit)", h2))
-        story.append(Paragraph(
-            "Daftar lengkap seluruh unit equipment. Catatan: Unit bermasalah ditampilkan paling atas, sisanya urut abjad.", cap
-        ))
-        comp = build_comparison_table(all_units)
-        def _n(v, signed=False):
-            if pd.isna(v):
-                return "-"
-            return f"{v:+,.0f}" if signed else f"{v:,.0f}"
-
-        t_rows = [["No", "Equipment", "Tech ID", "Status", "Trx SAP", "Trx Manual", "Qty SAP (L)", "Qty Manual (L)", "Selisih Qty"]]
-        for _, r in comp.iterrows():
-            t_rows.append([str(r["No"]),
-                           Paragraph(escape(str(r["Equipment"])), cell_st),
-                           Paragraph(escape(str(r.get("Tech ID", "-"))), cell_st),
-                           r["Status Akhir"],
-                           _n(r["Trx SAP"]), _n(r["Trx Manual"]), _n(r["Qty SAP (L)"]), _n(r["Qty Manual (L)"]),
-                           _n(r["Selisih Qty (L)"], signed=True)])
-        t_rows.append(["", Paragraph(f"<b>TOTAL ({len(comp)} unit)</b>", cell_st), "", "",
-                       _n(comp["Trx SAP"].sum()), _n(comp["Trx Manual"].sum()),
-                       _n(comp["Qty SAP (L)"].sum()), _n(comp["Qty Manual (L)"].sum()),
-                       _n(comp["Selisih Qty (L)"].sum(), signed=True)])
-        eq_tbl = Table(t_rows, colWidths=[0.9 * cm, 3.1 * cm, 2.5 * cm, 2.3 * cm, 1.5 * cm, 1.7 * cm, 2.1 * cm, 2.2 * cm, 1.7 * cm],
-                       repeatRows=1)
-        cmds = [
-            ("BACKGROUND", (0, 0), (-1, 0), rl_colors.HexColor(NAVY)),
-            ("TEXTCOLOR", (0, 0), (-1, 0), rl_colors.white),
-            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-            ("FONTSIZE", (0, 0), (-1, -1), 7.4),
-            ("ALIGN", (4, 0), (-1, -1), "RIGHT"),
-            ("ALIGN", (3, 0), (3, -1), "CENTER"),
-            ("ALIGN", (2, 0), (2, -1), "CENTER"),
-            ("ALIGN", (0, 0), (0, -1), "CENTER"),
-            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("LINEBELOW", (0, 1), (-1, -1), 0.3, rl_colors.HexColor(GRID)),
-            ("TOPPADDING", (0, 0), (-1, -1), 2.5),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 2.5),
-            ("BACKGROUND", (0, -1), (-1, -1), rl_colors.HexColor("#E5E7EB")),
-            ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
-        ]
-        for i, s in enumerate(comp["_status"].tolist(), start=1):
-            cmds += [("BACKGROUND", (3, i), (3, i), rl_colors.HexColor(STATUS_TINT[s])),
-                     ("TEXTCOLOR", (3, i), (3, i), rl_colors.HexColor(STATUS_COLOR[s] if s != "Hanya di Excel" else "#9A6B00")),
-                     ("FONTNAME", (3, i), (3, i), "Helvetica-Bold")]
-            if s != "Match":
-                cmds += [("BACKGROUND", (0, i), (2, i), rl_colors.HexColor(STATUS_TINT[s])),
-                         ("BACKGROUND", (4, i), (-1, i), rl_colors.HexColor(STATUS_TINT[s])),
-                         ("TEXTCOLOR", (-1, i), (-1, i), rl_colors.HexColor(STATUS_CRITICAL)),
-                         ("FONTNAME", (-1, i), (-1, i), "Helvetica-Bold")]
-        eq_tbl.setStyle(TableStyle(cmds))
-        story.append(eq_tbl)
 
     doc.build(story, onFirstPage=on_page, onLaterPages=on_page)
     buffer.seek(0)
