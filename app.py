@@ -22,6 +22,8 @@ from report_export import (
     chart_status_bar,
     chart_top_mismatch,
     chart_category_breakdown,
+    detect_date_range,
+    format_period_str,
 )
 
 # Warna chrome/branding (judul, header tabel) — bukan warna data/series.
@@ -543,20 +545,96 @@ with tab4:
         summary = build_summary(matched, mismatch, only_excel, only_sap)
 
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-        st.info("Pilih format dokumen laporan evidence untuk kebutuhan audit trail atau presentasi resmi kepada stakeholder.")
+
+        # --------------------------------------------------------------------
+        # 1. PENGATURAN PERIODE DATA (PILIH TANGGAL)
+        # --------------------------------------------------------------------
+        st.markdown("#### 📅 1. Periode Data Rekonsiliasi")
+        st.caption(
+            "Tentukan tanggal atau rentang tanggal periode rekonsiliasi untuk dicantumkan secara resmi pada header dokumen laporan Excel dan PDF."
+        )
+
+        # Deteksi otomatis tanggal dari dataset SAP dan Manual
+        d_min, d_max = detect_date_range(st.session_state.sap_raw, st.session_state.excel_raw)
+        today = datetime.now().date()
+        default_start = d_min if d_min else today
+        default_end = d_max if d_max else today
+
+        dt_c1, dt_c2 = st.columns([1, 2])
+        with dt_c1:
+            tipe_periode = st.radio(
+                "Pilihan Input Tanggal:",
+                ["Rentang Tanggal (Start - End)", "Tanggal Tunggal (Single Date)"],
+                index=0 if default_start != default_end else 1,
+                key="tipe_periode_radio"
+            )
+
+        with dt_c2:
+            if tipe_periode == "Rentang Tanggal (Start - End)":
+                dp1, dp2 = st.columns(2)
+                with dp1:
+                    tgl_mulai = st.date_input("Tanggal Mulai", value=default_start, key="tgl_mulai_input")
+                with dp2:
+                    tgl_selesai = st.date_input("Tanggal Selesai", value=default_end, key="tgl_selesai_input")
+                suggested_str = format_period_str(tgl_mulai, tgl_selesai)
+            else:
+                tgl_tunggal = st.date_input("Tanggal Data", value=default_start, key="tgl_tunggal_input")
+                suggested_str = format_period_str(tgl_tunggal, tgl_tunggal)
+
+        period_str = st.text_input(
+            "Teks Periode pada Dokumen (Dapat diedit bebas jika perlu):",
+            value=suggested_str,
+            key="custom_period_str",
+            help="Teks ini akan dicetak langsung pada header laporan Excel dan PDF."
+        )
+
+        st.divider()
+
+        # --------------------------------------------------------------------
+        # 2. PENGATURAN FORMAT DOKUMEN & TABEL
+        # --------------------------------------------------------------------
+        st.markdown("#### ⚙️ 2. Pengaturan Format Laporan")
+        opt_c1, opt_c2 = st.columns(2)
+        with opt_c1:
+            pdf_mode_choice = st.radio(
+                "Format Tabel Equipment pada Laporan PDF:",
+                [
+                    "Ringkas (Rekomendasi: Rekapitulasi Status, Unit Exception & Top 10)",
+                    "Lengkap (Lampirkan seluruh unit baris-demi-baris)"
+                ],
+                index=0,
+                key="pdf_table_mode_choice",
+                help="Mode Ringkas menyajikan rekapitulasi 146 unit, daftar unit selisih/anomali, dan Top 10 unit konsumsi terbesar dalam dokumen 2 halaman yang rapi dan eksekutif."
+            )
+            table_mode_arg = "Ringkas" if "Ringkas" in pdf_mode_choice else "Lengkap"
+        with opt_c2:
+            st.info(
+                f"**Informasi Laporan yang Akan Dibuat:**\n\n"
+                f"- **Periode Data:** {period_str}\n"
+                f"- **Format PDF:** {'Eksekutif Ringkas (2 Halaman)' if table_mode_arg == 'Ringkas' else 'Lengkap dengan Lampiran Seluruh Unit'}\n"
+                f"- **Kesimpulan:** Lolos rekonsiliasi agregat, verifikasi lanjutan tetap diperlukan."
+            )
+
+        st.divider()
+
+        # --------------------------------------------------------------------
+        # 3. DOWNLOAD BUTTONS
+        # --------------------------------------------------------------------
+        st.markdown("#### 📥 3. Unduh Dokumen Evidence")
 
         ec1, ec2 = st.columns(2)
         with ec1:
             st.markdown("### 📊 Laporan Excel (.xlsx)")
             st.markdown("""
             **Workbook Audit Komprehensif:**
-            - **Sheet Ringkasan**: Banner vonis sinkronisasi, tabel sinkronisasi summary (Eqp, Qty, Trx), KPI cards, serta 5 poin analisis komprehensif.
+            - **Header**: Tercantum **Periode Data** resmi & waktu pembuatan.
+            - **Sheet Ringkasan**: Banner status lolos rekonsiliasi agregat, tabel sinkronisasi summary (Eqp, Qty, Trx), KPI cards, serta 5 poin analisis komprehensif.
             - **Sheet Komparasi per Equipment**: Verifikasi seluruh equipment lengkap dengan kolom **Tech ID**, status (*MATCH, MISMATCH, HANYA DI MANUAL, HANYA DI SAP*), selisih angka & persen, status Trx & Qty, dan formula `SUM` dinamis.
             - **Sheet Grafik**: Chart visual beresolusi tinggi tertanam langsung (Small multiples sinkronisasi, Proporsi status equipment, dan Top selisih jika ada).
             - **Sheet Rincian Data**: *Mismatch* (lengkap dengan kategori & status adjustment), *Hanya di Manual*, *Hanya di SAP*, dan *Matched*.
             """)
             with st.spinner("Menyiapkan file Excel..."):
-                excel_buffer = to_excel_report(summary, matched, mismatch, only_excel, only_sap, all_units)
+                excel_buffer = to_excel_report(summary, matched, mismatch, only_excel, only_sap, all_units, period_str=period_str)
             st.download_button(
                 label="📥 Download Laporan Excel (.xlsx)",
                 data=excel_buffer.getvalue(),
@@ -569,12 +647,13 @@ with tab4:
             st.markdown("### 📑 Laporan PDF (.pdf)")
             st.markdown("""
             **Laporan Eksekutif Siap Kirim Stakeholder:**
-            - **Halaman 1**: Banner vonis sinkronisasi, 5 KPI cards, Tabel Sinkronisasi Summary, Small multiples chart, dan narasi analisis eksekutif tanpa bertele-tele.
-            - **Halaman 2+**: Komposisi status equipment (100%-stacked bar), Tabel verifikasi lengkap seluruh equipment (lengkap dengan kolom **Tech ID**, unit berselisih/hanya satu sumber di posisi teratas) & rincian selisih jika ada.
-            - Format cetak A4 formal: Running header, running footer, nomor halaman otomatis, dan styling korporat modern.
+            - **Header Resmi**: Mencantumkan **Periode Data** pilihan Anda.
+            - **Halaman 1 (Eksekutif)**: Banner vonis, 5 KPI cards, Tabel Sinkronisasi Summary, dan Temuan Utama & Rekomendasi (Kesimpulan: lolos rekonsiliasi agregat, verifikasi lanjutan tetap diperlukan).
+            - **Halaman 2 (Visual & Ringkasan 146 Unit)**: Komposisi status equipment, Tabel Rekapitulasi Status, Tabel Unit Exception / Perhatian Khusus, dan Sampel Audit Top 10 Unit Konsumsi BBM Terbesar.
+            - Format cetak A4 formal: Running header, running footer dengan periode data, nomor halaman otomatis, dan styling korporat modern.
             """)
             with st.spinner("Menyiapkan dokumen PDF..."):
-                pdf_buffer = to_pdf_report(summary, matched, mismatch, only_excel, only_sap, all_units)
+                pdf_buffer = to_pdf_report(summary, matched, mismatch, only_excel, only_sap, all_units, period_str=period_str, table_mode=table_mode_arg)
             st.download_button(
                 label="📥 Download Laporan PDF (.pdf)",
                 data=pdf_buffer.getvalue(),
