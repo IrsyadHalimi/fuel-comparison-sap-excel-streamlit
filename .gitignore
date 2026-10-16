@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+.venv/
+ENV/
+
+# Data Files (Amankan file data Excel/SAP agar tidak terupload ke publik)
+*.xlsx
+*.XLSX
+*.xls
+*.csv
+
+# Streamlit logs & secrets
+.streamlit/secrets.toml
+
+# IDE & OS
+.vscode/
+.idea/
+.claude/
+.DS_Store
+Thumbs.db
