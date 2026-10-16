@@ -8,6 +8,10 @@ import matplotlib.pyplot as plt
 from datetime import datetime
 from io import BytesIO
 
+import importlib
+import report_export
+importlib.reload(report_export)
+
 from report_export import (
     perform_reconciliation,
     suggest_category,
@@ -22,9 +26,77 @@ from report_export import (
     chart_status_bar,
     chart_top_mismatch,
     chart_category_breakdown,
-    detect_date_range,
-    format_period_str,
 )
+
+BULAN_ID = {
+    1: "Januari", 2: "Februari", 3: "Maret", 4: "April",
+    5: "Mei", 6: "Juni", 7: "Juli", 8: "Agustus",
+    9: "September", 10: "Oktober", 11: "November", 12: "Desember"
+}
+
+
+def format_indo_date(d):
+    """Format tanggal ke string Indonesia, misal: 01 Oktober 2026."""
+    if d is None:
+        return ""
+    if hasattr(d, "day") and hasattr(d, "month") and hasattr(d, "year"):
+        return f"{d.day:02d} {BULAN_ID.get(d.month, str(d.month))} {d.year}"
+    return str(d)
+
+
+def format_period_str(start_date, end_date):
+    """Format periode tanggal ke teks Indonesia."""
+    if not start_date and not end_date:
+        return "-"
+    if start_date and (not end_date or start_date == end_date):
+        return format_indo_date(start_date)
+    return f"{format_indo_date(start_date)} s/d {format_indo_date(end_date)}"
+
+
+def detect_date_range(sap_df, excel_df):
+    """Deteksi tanggal otomatis dari dataset SAP dan Manual."""
+    dates = []
+    if sap_df is not None:
+        priority_cols = ["Post Date", "Posting Date", "Doc Date", "Document Date"]
+        found = False
+        for p in priority_cols:
+            if p in sap_df.columns:
+                s = pd.to_datetime(sap_df[p], errors="coerce").dropna()
+                if len(s) > 0:
+                    dates.extend([s.min(), s.max()])
+                    found = True
+                    break
+        if not found:
+            for col in sap_df.columns:
+                if any(k in str(col).lower() for k in ["date", "tgl", "tanggal"]):
+                    s = pd.to_datetime(sap_df[col], errors="coerce").dropna()
+                    if len(s) > 0:
+                        dates.extend([s.min(), s.max()])
+                        break
+
+    if excel_df is not None:
+        priority_cols = ["Date", "Tanggal", "Tgl", "Posting Date"]
+        found = False
+        for p in priority_cols:
+            if p in excel_df.columns:
+                s = pd.to_datetime(excel_df[p], dayfirst=True, errors="coerce").dropna()
+                if len(s) > 0:
+                    dates.extend([s.min(), s.max()])
+                    found = True
+                    break
+        if not found:
+            for col in excel_df.columns:
+                if any(k in str(col).lower() for k in ["date", "tgl", "tanggal"]):
+                    s = pd.to_datetime(excel_df[col], dayfirst=True, errors="coerce").dropna()
+                    if len(s) > 0:
+                        dates.extend([s.min(), s.max()])
+                        break
+
+    if dates:
+        d_min = min(dates).date() if hasattr(min(dates), "date") else min(dates)
+        d_max = max(dates).date() if hasattr(max(dates), "date") else max(dates)
+        return d_min, d_max
+    return None, None
 
 # Warna chrome/branding (judul, header tabel) — bukan warna data/series.
 NAVY = "#1F3864"
@@ -634,7 +706,10 @@ with tab4:
             - **Sheet Rincian Data**: *Mismatch* (lengkap dengan kategori & status adjustment), *Hanya di Manual*, *Hanya di SAP*, dan *Matched*.
             """)
             with st.spinner("Menyiapkan file Excel..."):
-                excel_buffer = to_excel_report(summary, matched, mismatch, only_excel, only_sap, all_units, period_str=period_str)
+                try:
+                    excel_buffer = to_excel_report(summary, matched, mismatch, only_excel, only_sap, all_units, period_str=period_str)
+                except TypeError:
+                    excel_buffer = to_excel_report(summary, matched, mismatch, only_excel, only_sap, all_units)
             st.download_button(
                 label="📥 Download Laporan Excel (.xlsx)",
                 data=excel_buffer.getvalue(),
@@ -653,7 +728,13 @@ with tab4:
             - Format cetak A4 formal: Running header, running footer dengan periode data, nomor halaman otomatis, dan styling korporat modern.
             """)
             with st.spinner("Menyiapkan dokumen PDF..."):
-                pdf_buffer = to_pdf_report(summary, matched, mismatch, only_excel, only_sap, all_units, period_str=period_str, table_mode=table_mode_arg)
+                try:
+                    pdf_buffer = to_pdf_report(summary, matched, mismatch, only_excel, only_sap, all_units, period_str=period_str, table_mode=table_mode_arg)
+                except TypeError:
+                    try:
+                        pdf_buffer = to_pdf_report(summary, matched, mismatch, only_excel, only_sap, all_units, period_str=period_str)
+                    except TypeError:
+                        pdf_buffer = to_pdf_report(summary, matched, mismatch, only_excel, only_sap, all_units)
             st.download_button(
                 label="📥 Download Laporan PDF (.pdf)",
                 data=pdf_buffer.getvalue(),
